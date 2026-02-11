@@ -210,11 +210,56 @@ Monthly, move Messages rows older than 30 days here (n8n cron job). Keeps the ma
        │    Temperature: 0.7
        │    Max tokens: 300
        │    Response format: JSON
+       │
+       │    ⚠️ ERROR HANDLER (attached to this node):
+       │    If OpenAI fails (timeout, 429, 500, API key issue):
+       │         │
+       │         ▼
+       │    [9err. Code Node] ── Fallback response selector
+       │         │    Pick a template based on keyword matching:
+       │         │
+       │         │    Keywords → Template:
+       │         │    "order","tracking","shipped" →
+       │         │      "Thanks for reaching out! Let me look into that
+       │         │       for you. A team member will get back to you
+       │         │       within a few minutes with your order details."
+       │         │
+       │         │    "return","refund","exchange" →
+       │         │      "I'd love to help with that! Let me connect you
+       │         │       with someone who can get this sorted right away."
+       │         │
+       │         │    "hi","hello","hey" (greeting) →
+       │         │      "Hey! Thanks for reaching out. We're looking into
+       │         │       your message and will get back to you shortly!"
+       │         │
+       │         │    DEFAULT (no keyword match) →
+       │         │      "Thanks for your message! A team member will be
+       │         │       with you shortly to help out."
+       │         │
+       │         │    Set: confidence = 0, intent = "ai_fallback"
+       │         ▼
+       │    [9err-b. Slack Node] ── Alert #cs-ops channel
+       │         │    "⚠️ OpenAI API is DOWN. Fallback templates active.
+       │         │     Check: https://status.openai.com
+       │         │     Messages are still being received and logged.
+       │         │     Customers are getting template replies.
+       │         │     Human agents should monitor Live Chat."
+       │         ▼
+       │    (continues to step 10 with the fallback response)
+       │
        ▼
 [10. Code Node] ── Parse JSON response
        │     Extract: reply, confidence, intent, summary
+       │     (handles both real AI responses and fallback templates)
        ▼
 [11. IF Node] ── Route based on confidence + intent
+       │
+       │    NOTE: Fallback responses (confidence=0, intent=ai_fallback)
+       │    will route through the ESCALATION branch, which means:
+       │    - Customer gets the friendly template reply immediately
+       │    - Conversation gets flagged for human follow-up
+       │    - Slack + email alerts fire so agents know to jump in
+       │    This is the right behavior: when AI is down, humans take over
        │
        ├─── confidence >= 70 AND intent NOT in [needs_human, complaint]:
        │         │
@@ -409,6 +454,41 @@ CONVERSATION HISTORY:
 NEW CUSTOMER MESSAGE:
 {{message}}
 ```
+
+---
+
+## OpenAI-Down Fallback Strategy
+
+When OpenAI is unavailable (outage, rate limit, API key expired), the system doesn't go silent. It degrades gracefully:
+
+### What Happens Automatically
+1. **n8n Error Handler** catches the failed OpenAI node
+2. **Keyword matcher** picks the best template response based on the customer's message
+3. **Customer gets a reply** — warm, human-sounding, and honest (not "error occurred")
+4. **Conversation routes to escalation** — confidence=0 triggers the human handoff pipeline
+5. **Slack alert fires** to `#cs-ops` — team knows AI is down and they need to cover manually
+6. **Everything still logs** to Google Sheets — no data loss
+
+### Fallback Template Library
+
+| Trigger Keywords | Template Response |
+|-----------------|-------------------|
+| order, tracking, shipped, delivery, package | "Thanks for reaching out! Let me look into that for you. A team member will get back to you within a few minutes with your order details." |
+| return, refund, exchange, money back | "I'd love to help with that! Let me connect you with someone who can get this sorted right away." |
+| hi, hello, hey, sup (greeting) | "Hey! Thanks for reaching out. We're looking into your message and will get back to you shortly!" |
+| size, color, stock, available, product | "Great question! Let me connect you with someone who can give you the most up-to-date info on that." |
+| complaint, angry, terrible, worst, unacceptable | "I'm really sorry to hear that. Let me get a team member on this right away — they'll take care of you." |
+| *(no keyword match — default)* | "Thanks for your message! A team member will be with you shortly to help out." |
+
+### Key Design Decisions
+- Templates still go through the **delay timer** — even fallback replies shouldn't feel instant
+- Templates are **channel-aware** — email gets a slightly longer version with greeting/signoff
+- All fallback messages set `intent = "ai_fallback"` in the Sheets log so you can track how often this happens
+- The system **auto-recovers** — once OpenAI responds again, the next message flows through AI normally, no manual reset needed
+
+### When to Worry
+- If you see `ai_fallback` in the Messages sheet more than 2–3 times in an hour → check OpenAI status
+- If it persists for 30+ minutes → consider temporarily switching ManyChat to a "we're experiencing delays" auto-reply
 
 ---
 
