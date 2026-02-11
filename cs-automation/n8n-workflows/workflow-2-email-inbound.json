@@ -1,0 +1,105 @@
+{
+  "name": "Email Inbound Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            { "mode": "everyMinute" }
+          ]
+        },
+        "mailbox": "INBOX",
+        "options": {
+          "customEmailConfig": "=[\"UNSEEN\"]"
+        }
+      },
+      "id": "imap-trigger",
+      "name": "IMAP - Watch Inbox",
+      "type": "n8n-nodes-base.imapEmail",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "credentials": {
+        "imap": {
+          "id": "YOUR_IMAP_CREDENTIAL_ID",
+          "name": "CS Email IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize inbound email into the same format as ManyChat webhook\n// so it can feed into Workflow 1 (Main CS Handler)\n\nconst email = $input.first().json;\n\n// Extract sender info\nconst fromRaw = email.from || email.headerLines?.find(h => h.key === 'from')?.line || '';\nconst emailMatch = fromRaw.match(/<(.+?)>/) || fromRaw.match(/([\\w.-]+@[\\w.-]+)/);\nconst senderEmail = emailMatch ? emailMatch[1] : fromRaw;\nconst nameMatch = fromRaw.match(/^\"?([^\"<]+?)\"?\\s*</);\nconst senderName = nameMatch ? nameMatch[1].trim() : senderEmail.split('@')[0];\n\n// Clean up body — strip HTML, signatures, quoted replies\nlet body = email.text || email.textPlain || '';\n\n// Remove quoted replies (lines starting with >)\nbody = body.split('\\n').filter(line => !line.startsWith('>')).join('\\n');\n\n// Remove common signature markers\nconst sigMarkers = ['--', 'Sent from my', 'Get Outlook', 'On .* wrote:'];\nfor (const marker of sigMarkers) {\n  const regex = new RegExp(`${marker}[\\\\s\\\\S]*$`, 'i');\n  body = body.replace(regex, '');\n}\n\nbody = body.trim();\n\n// Generate a subscriber_id from email (consistent hash)\nconst subscriberId = 'EMAIL_' + senderEmail.toLowerCase().replace(/[^a-z0-9]/g, '_');\n\nreturn [{\n  json: {\n    subscriber_id: subscriberId,\n    first_name: senderName,\n    last_name: '',\n    channel: 'email',\n    message: body,\n    timestamp: email.date || new Date().toISOString(),\n    metadata: {\n      subject: email.subject || '(no subject)',\n      from_email: senderEmail,\n      message_id: email.messageId || '',\n      in_reply_to: email.inReplyTo || ''\n    }\n  }\n}];"
+      },
+      "id": "normalize-email",
+      "name": "Code - Normalize Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_BASE_URL || 'https://your-n8n-instance.com' }}/webhook/cs-handler",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "subscriber_id",
+              "value": "={{ $json.subscriber_id }}"
+            },
+            {
+              "name": "first_name",
+              "value": "={{ $json.first_name }}"
+            },
+            {
+              "name": "last_name",
+              "value": "={{ $json.last_name }}"
+            },
+            {
+              "name": "channel",
+              "value": "email"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "metadata",
+              "value": "={{ JSON.stringify($json.metadata) }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "post-to-main-handler",
+      "name": "HTTP - POST to Main CS Handler",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "IMAP - Watch Inbox": {
+      "main": [
+        [{ "node": "Code - Normalize Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code - Normalize Email": {
+      "main": [
+        [{ "node": "HTTP - POST to Main CS Handler", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    { "name": "cs-automation" },
+    { "name": "email" }
+  ]
+}

@@ -1,0 +1,940 @@
+{
+  "name": "Main CS Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cs-handler",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook - Receive Message",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "subscriber_id",
+              "name": "subscriber_id",
+              "value": "={{ $json.body.subscriber_id }}",
+              "type": "string"
+            },
+            {
+              "id": "subscriber_name",
+              "name": "subscriber_name",
+              "value": "={{ $json.body.first_name }} {{ $json.body.last_name }}",
+              "type": "string"
+            },
+            {
+              "id": "channel",
+              "name": "channel",
+              "value": "={{ $json.body.channel }}",
+              "type": "string"
+            },
+            {
+              "id": "message_text",
+              "name": "message_text",
+              "value": "={{ $json.body.message }}",
+              "type": "string"
+            },
+            {
+              "id": "timestamp",
+              "name": "timestamp",
+              "value": "={{ $json.body.timestamp || $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "msg_id",
+              "name": "msg_id",
+              "value": "=MSG-{{ $now.format('yyyyMMdd-HHmmss') }}-{{ Math.random().toString(36).substr(2, 5) }}",
+              "type": "string"
+            },
+            {
+              "id": "convo_id_candidate",
+              "name": "convo_id_candidate",
+              "value": "=CONV-{{ $now.format('yyyyMMdd') }}-{{ $json.body.subscriber_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "normalize-payload",
+      "name": "Normalize Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "contact_id",
+              "lookupValue": "={{ $json.subscriber_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lookup-contact",
+      "name": "Sheets - Lookup Contact",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [680, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "contact-exists",
+              "leftValue": "={{ $json.contact_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-contact-exists",
+      "name": "IF - Contact Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "contact_id": "={{ $('Normalize Payload').item.json.subscriber_id }}",
+            "name": "={{ $('Normalize Payload').item.json.subscriber_name }}",
+            "primary_channel": "={{ $('Normalize Payload').item.json.channel }}",
+            "handle": "",
+            "email": "",
+            "phone": "",
+            "first_contact": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "last_contact": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "total_messages": "1",
+            "status": "active",
+            "lifetime_convos": "1",
+            "notes": ""
+          }
+        },
+        "options": {}
+      },
+      "id": "create-contact",
+      "name": "Sheets - Create Contact",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1140, 460],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Conversations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "convo_id": "={{ $('Normalize Payload').item.json.convo_id_candidate }}",
+            "contact_id": "={{ $('Normalize Payload').item.json.subscriber_id }}",
+            "channel": "={{ $('Normalize Payload').item.json.channel }}",
+            "started_at": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "last_message_at": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "status": "open",
+            "message_count": "1",
+            "resolved_by": "",
+            "primary_intent": "",
+            "resolution_summary": "",
+            "csat_score": ""
+          }
+        },
+        "options": {}
+      },
+      "id": "create-conversation-new",
+      "name": "Sheets - Create Conversation (New Contact)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1380, 460],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Conversations"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "contact_id",
+              "lookupValue": "={{ $('Normalize Payload').item.json.subscriber_id }}"
+            },
+            {
+              "lookupColumn": "status",
+              "lookupValue": "open"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "find-open-convo",
+      "name": "Sheets - Find Open Conversation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1140, 160],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "convo-exists",
+              "leftValue": "={{ $json.convo_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "check-open-convo",
+      "name": "IF - Open Convo Exists?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1380, 160]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Conversations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "convo_id": "={{ $('Normalize Payload').item.json.convo_id_candidate }}",
+            "contact_id": "={{ $('Normalize Payload').item.json.subscriber_id }}",
+            "channel": "={{ $('Normalize Payload').item.json.channel }}",
+            "started_at": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "last_message_at": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "status": "open",
+            "message_count": "1",
+            "resolved_by": "",
+            "primary_intent": "",
+            "resolution_summary": "",
+            "csat_score": ""
+          }
+        },
+        "options": {}
+      },
+      "id": "create-conversation-existing",
+      "name": "Sheets - Create Conversation (Existing Contact)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1620, 240],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "active_convo_id",
+              "name": "active_convo_id",
+              "value": "={{ $json.convo_id || $('Normalize Payload').item.json.convo_id_candidate }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-active-convo",
+      "name": "Set Active Convo ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1860, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Messages"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "msg_id": "={{ $('Normalize Payload').item.json.msg_id }}",
+            "convo_id": "={{ $json.active_convo_id }}",
+            "timestamp": "={{ $('Normalize Payload').item.json.timestamp }}",
+            "direction": "inbound",
+            "sender_type": "customer",
+            "channel": "={{ $('Normalize Payload').item.json.channel }}",
+            "message_text": "={{ $('Normalize Payload').item.json.message_text }}",
+            "ai_confidence": "",
+            "intent": "",
+            "response_time_sec": "",
+            "flagged_for_review": "no"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-inbound-message",
+      "name": "Sheets - Log Inbound Message",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2100, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Messages"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "convo_id",
+              "lookupValue": "={{ $json.active_convo_id || $('Set Active Convo ID').item.json.active_convo_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": true
+        }
+      },
+      "id": "fetch-conversation-history",
+      "name": "Sheets - Fetch Conversation History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2340, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build conversation history string for OpenAI context\n// Takes last 10 messages and formats them as a readable thread\n\nconst allMessages = $input.all();\nconst normalizedData = $('Normalize Payload').first().json;\n\n// Get last 10 messages (they come from Sheets in order)\nconst recentMessages = allMessages.slice(-10);\n\n// Format conversation history\nlet history = '';\nif (recentMessages.length === 0) {\n  history = '(This is the first message in this conversation)';\n} else {\n  history = recentMessages.map(msg => {\n    const m = msg.json;\n    const role = m.direction === 'inbound' ? 'Customer' : (m.sender_type === 'bot' ? 'Bot' : 'Agent');\n    return `[${m.timestamp}] ${role}: ${m.message_text}`;\n  }).join('\\n');\n}\n\n// Count recent inbound messages (for active conversation detection)\nconst fiveMinAgo = Date.now() - (5 * 60 * 1000);\nconst recentInbound = recentMessages.filter(msg => {\n  const m = msg.json;\n  return m.direction === 'inbound' && new Date(m.timestamp).getTime() > fiveMinAgo;\n}).length;\n\nreturn [{\n  json: {\n    history: history,\n    channel: normalizedData.channel,\n    message_text: normalizedData.message_text,\n    subscriber_id: normalizedData.subscriber_id,\n    subscriber_name: normalizedData.subscriber_name,\n    msg_id: normalizedData.msg_id,\n    active_convo_id: $('Set Active Convo ID').first().json.active_convo_id,\n    timestamp: normalizedData.timestamp,\n    recent_inbound_count: recentInbound,\n    total_messages_in_convo: allMessages.length\n  }\n}];"
+      },
+      "id": "build-prompt-context",
+      "name": "Code - Build Prompt Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2580, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "model": "gpt-4o",
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.system_prompt }}",
+              "role": "system"
+            },
+            {
+              "content": "=CONVERSATION HISTORY:\n{{ $json.history }}\n\nNEW CUSTOMER MESSAGE:\n{{ $json.message_text }}",
+              "role": "user"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.7,
+          "maxTokens": 300,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "openai-chat",
+      "name": "OpenAI - Generate Reply",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.8,
+      "position": [2820, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fallback response when OpenAI is down\n// Keyword-match the customer's message to pick the best template\n\nconst contextData = $('Code - Build Prompt Context').first().json;\nconst message = (contextData.message_text || '').toLowerCase();\nconst channel = contextData.channel;\n\n// Keyword-to-template mapping\nconst templates = [\n  {\n    keywords: ['order', 'tracking', 'shipped', 'delivery', 'package', 'shipping'],\n    reply: \"Thanks for reaching out! Let me look into that for you. A team member will get back to you within a few minutes with your order details.\"\n  },\n  {\n    keywords: ['return', 'refund', 'exchange', 'money back'],\n    reply: \"I'd love to help with that! Let me connect you with someone who can get this sorted right away.\"\n  },\n  {\n    keywords: ['hi', 'hello', 'hey', 'sup', 'yo', 'good morning', 'good evening'],\n    reply: \"Hey! Thanks for reaching out. We're looking into your message and will get back to you shortly!\"\n  },\n  {\n    keywords: ['size', 'color', 'stock', 'available', 'product', 'price'],\n    reply: \"Great question! Let me connect you with someone who can give you the most up-to-date info on that.\"\n  },\n  {\n    keywords: ['complaint', 'angry', 'terrible', 'worst', 'unacceptable', 'ridiculous', 'scam'],\n    reply: \"I'm really sorry to hear that. Let me get a team member on this right away — they'll take care of you.\"\n  }\n];\n\n// Find matching template\nlet reply = \"Thanks for your message! A team member will be with you shortly to help out.\";\nlet matchedIntent = 'general';\n\nfor (const template of templates) {\n  if (template.keywords.some(kw => message.includes(kw))) {\n    reply = template.reply;\n    if (template.keywords.includes('order')) matchedIntent = 'order_status';\n    else if (template.keywords.includes('return')) matchedIntent = 'returns';\n    else if (template.keywords.includes('hi')) matchedIntent = 'greeting';\n    else if (template.keywords.includes('size')) matchedIntent = 'product_question';\n    else if (template.keywords.includes('complaint')) matchedIntent = 'complaint';\n    break;\n  }\n}\n\n// Email gets a slightly longer version\nif (channel === 'email') {\n  reply = `Hi there,\\n\\n${reply}\\n\\nBest regards,\\nCustomer Support Team`;\n}\n\nreturn [{\n  json: {\n    reply: reply,\n    confidence: 0,\n    intent: 'ai_fallback',\n    summary: `OpenAI unavailable. Fallback template used. Matched intent: ${matchedIntent}`,\n    is_fallback: true,\n    ...contextData\n  }\n}];"
+      },
+      "id": "fallback-handler",
+      "name": "Code - Fallback Response (OpenAI Down)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3060, 460]
+    },
+    {
+      "parameters": {
+        "channel": "#cs-ops",
+        "text": "=:warning: *OpenAI API is DOWN* — fallback templates are active.\n\n• Check: https://status.openai.com\n• Messages are still being received and logged\n• Customers are getting template replies\n• Human agents should monitor ManyChat Live Chat\n\nTriggered at: {{ $now.toISO() }}",
+        "otherOptions": {}
+      },
+      "id": "slack-ai-down-alert",
+      "name": "Slack - AI Down Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [3300, 460],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI JSON response OR pass through fallback response\n\nconst contextData = $('Code - Build Prompt Context').first().json;\n\n// Check if this came from the fallback path\nif ($json.is_fallback) {\n  return [$input.first()];\n}\n\n// Parse OpenAI response\ntry {\n  const aiResponse = JSON.parse($json.message.content);\n  \n  return [{\n    json: {\n      reply: aiResponse.reply || 'Thanks for your message! A team member will be with you shortly.',\n      confidence: aiResponse.confidence || 0,\n      intent: aiResponse.intent || 'general',\n      summary: aiResponse.summary || '',\n      is_fallback: false,\n      ...contextData\n    }\n  }];\n} catch (e) {\n  // JSON parse failed — treat as low confidence\n  return [{\n    json: {\n      reply: $json.message.content || 'Thanks for your message! A team member will be with you shortly.',\n      confidence: 40,\n      intent: 'general',\n      summary: 'AI response was not valid JSON — treated as low confidence',\n      is_fallback: false,\n      ...contextData\n    }\n  }];\n}"
+      },
+      "id": "parse-ai-response",
+      "name": "Code - Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3300, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "confidence-check",
+              "leftValue": "={{ $json.confidence }}",
+              "rightValue": "70",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "not-needs-human",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "needs_human",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            },
+            {
+              "id": "not-complaint",
+              "leftValue": "={{ $json.intent }}",
+              "rightValue": "complaint",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "route-decision",
+      "name": "IF - Auto Reply or Escalate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [3540, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calculate natural response delay based on channel and context\n\nconst channel = $json.channel;\nconst recentInboundCount = $json.recent_inbound_count || 0;\nconst totalMessages = $json.total_messages_in_convo || 0;\nconst currentHour = new Date().getHours();\n\n// Base delays per channel (in seconds)\nconst delays = {\n  instagram:  { min: 30,  max: 90  },\n  whatsapp:   { min: 15,  max: 45  },\n  messenger:  { min: 20,  max: 60  },\n  tiktok:     { min: 45,  max: 120 },\n  email:      { min: 180, max: 600 }\n};\n\nlet { min, max } = delays[channel] || delays.messenger;\n\n// ACTIVE CONVERSATION BOOST\n// Customer sent 2+ messages in last 5 min — they're actively chatting\nif (recentInboundCount >= 2) {\n  min = Math.round(min * 0.5);\n  max = Math.round(max * 0.5);\n}\n\n// OFF-HOURS SLOWDOWN (10 PM - 7 AM)\nif (currentHour >= 22 || currentHour < 7) {\n  min = min * 2;\n  max = max * 2;\n}\n\n// FIRST MESSAGE PREMIUM — slightly longer on first message\nif (totalMessages <= 1) {\n  min = Math.round(min * 1.3);\n  max = Math.round(max * 1.3);\n}\n\n// Random delay within range\nconst delaySeconds = Math.floor(Math.random() * (max - min + 1)) + min;\n\nreturn [{\n  json: {\n    ...$json,\n    delay_seconds: delaySeconds,\n    delay_min_used: min,\n    delay_max_used: max\n  }\n}];"
+      },
+      "id": "calculate-delay",
+      "name": "Code - Calculate Delay",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3780, 200]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $json.delay_seconds }}",
+        "unit": "seconds"
+      },
+      "id": "wait-delay",
+      "name": "Wait - Natural Delay",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [4020, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.manychat.com/fb/sending/sendContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "subscriber_id",
+              "value": "={{ $json.subscriber_id }}"
+            },
+            {
+              "name": "data",
+              "value": "={{ JSON.stringify({ version: 'v2', content: { messages: [{ type: 'text', text: $json.reply }] } }) }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "manychat-send-reply",
+      "name": "HTTP - ManyChat Send Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4260, 200],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_MANYCHAT_CREDENTIAL_ID",
+          "name": "ManyChat API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Messages"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "msg_id": "=MSG-{{ $now.format('yyyyMMdd-HHmmss') }}-out-{{ Math.random().toString(36).substr(2, 5) }}",
+            "convo_id": "={{ $json.active_convo_id }}",
+            "timestamp": "={{ $now.toISO() }}",
+            "direction": "outbound",
+            "sender_type": "={{ $json.is_fallback ? 'bot_fallback' : 'bot' }}",
+            "channel": "={{ $json.channel }}",
+            "message_text": "={{ $json.reply }}",
+            "ai_confidence": "={{ $json.confidence }}",
+            "intent": "={{ $json.intent }}",
+            "response_time_sec": "={{ $json.delay_seconds }}",
+            "flagged_for_review": "={{ $json.confidence < 80 ? 'yes' : 'no' }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-outbound-message",
+      "name": "Sheets - Log Outbound Message",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [4500, 200],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_SPREADSHEET_ID_HERE"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Escalations"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "escalation_id": "=ESC-{{ $now.format('yyyyMMdd-HHmmss') }}-{{ Math.random().toString(36).substr(2, 5) }}",
+            "convo_id": "={{ $json.active_convo_id }}",
+            "contact_id": "={{ $json.subscriber_id }}",
+            "channel": "={{ $json.channel }}",
+            "reason": "={{ $json.intent === 'complaint' ? 'complaint' : ($json.intent === 'ai_fallback' ? 'ai_down_fallback' : ($json.confidence < 70 ? 'low_confidence' : 'needs_human')) }}",
+            "trigger_message": "={{ $json.message_text }}",
+            "escalated_at": "={{ $now.toISO() }}",
+            "notified_via": "slack + email",
+            "assigned_to": "",
+            "picked_up_at": "",
+            "resolved": "no",
+            "resolution_notes": ""
+          }
+        },
+        "options": {}
+      },
+      "id": "create-escalation",
+      "name": "Sheets - Create Escalation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [3780, 460],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "channel": "#cs-escalations",
+        "text": "=:rotating_light: *New CS Escalation*\n\n• *Customer:* {{ $json.subscriber_name }}\n• *Channel:* {{ $json.channel }}\n• *Reason:* {{ $json.intent === 'complaint' ? 'Complaint' : ($json.confidence < 70 ? 'Low AI confidence (' + $json.confidence + '%)' : 'Needs human agent') }}\n• *Last message:* \"{{ $json.message_text }}\"\n• *Conversation:* {{ $json.active_convo_id }}\n\nReact with :white_check_mark: to claim this ticket.",
+        "otherOptions": {}
+      },
+      "id": "slack-escalation",
+      "name": "Slack - Escalation Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [4020, 460],
+      "credentials": {
+        "slackApi": {
+          "id": "YOUR_SLACK_CREDENTIAL_ID",
+          "name": "Slack"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "cs-team@yourcompany.com",
+        "subject": "=[CS Escalation] {{ $json.intent === 'complaint' ? 'Complaint' : 'Needs Human' }} — {{ $json.subscriber_name }} ({{ $json.channel }})",
+        "message": "=A conversation has been escalated and needs human attention.\n\nCustomer: {{ $json.subscriber_name }}\nChannel: {{ $json.channel }}\nReason: {{ $json.intent === 'complaint' ? 'Complaint' : ($json.confidence < 70 ? 'Low AI confidence (' + $json.confidence + '%)' : 'Needs human agent') }}\n\nLast message: \"{{ $json.message_text }}\"\n\nConversation ID: {{ $json.active_convo_id }}\n\nPlease respond via ManyChat Live Chat.",
+        "options": {}
+      },
+      "id": "email-escalation",
+      "name": "Gmail - Escalation Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [4260, 460],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.manychat.com/fb/sending/sendContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "subscriber_id",
+              "value": "={{ $json.subscriber_id }}"
+            },
+            {
+              "name": "data",
+              "value": "={{ JSON.stringify({ version: 'v2', content: { messages: [{ type: 'text', text: $json.reply || \"Thanks for reaching out! I'm connecting you with a team member who can help with this right away. They'll be with you shortly!\" }] } }) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "manychat-escalation-reply",
+      "name": "HTTP - ManyChat Escalation Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4500, 460],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_MANYCHAT_CREDENTIAL_ID",
+          "name": "ManyChat API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={\"status\": \"ok\", \"convo_id\": \"{{ $('Set Active Convo ID').first().json.active_convo_id }}\" }",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "webhook-response",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4740, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Receive Message": {
+      "main": [
+        [{ "node": "Normalize Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "Normalize Payload": {
+      "main": [
+        [{ "node": "Sheets - Lookup Contact", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Lookup Contact": {
+      "main": [
+        [{ "node": "IF - Contact Exists?", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF - Contact Exists?": {
+      "main": [
+        [{ "node": "Sheets - Find Open Conversation", "type": "main", "index": 0 }],
+        [{ "node": "Sheets - Create Contact", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Create Contact": {
+      "main": [
+        [{ "node": "Sheets - Create Conversation (New Contact)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Create Conversation (New Contact)": {
+      "main": [
+        [{ "node": "Set Active Convo ID", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Find Open Conversation": {
+      "main": [
+        [{ "node": "IF - Open Convo Exists?", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF - Open Convo Exists?": {
+      "main": [
+        [{ "node": "Set Active Convo ID", "type": "main", "index": 0 }],
+        [{ "node": "Sheets - Create Conversation (Existing Contact)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Create Conversation (Existing Contact)": {
+      "main": [
+        [{ "node": "Set Active Convo ID", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set Active Convo ID": {
+      "main": [
+        [{ "node": "Sheets - Log Inbound Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Log Inbound Message": {
+      "main": [
+        [{ "node": "Sheets - Fetch Conversation History", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Fetch Conversation History": {
+      "main": [
+        [{ "node": "Code - Build Prompt Context", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code - Build Prompt Context": {
+      "main": [
+        [{ "node": "OpenAI - Generate Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "OpenAI - Generate Reply": {
+      "main": [
+        [{ "node": "Code - Parse AI Response", "type": "main", "index": 0 }],
+        [{ "node": "Code - Fallback Response (OpenAI Down)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code - Fallback Response (OpenAI Down)": {
+      "main": [
+        [{ "node": "Slack - AI Down Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Slack - AI Down Alert": {
+      "main": [
+        [{ "node": "Code - Parse AI Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code - Parse AI Response": {
+      "main": [
+        [{ "node": "IF - Auto Reply or Escalate?", "type": "main", "index": 0 }]
+      ]
+    },
+    "IF - Auto Reply or Escalate?": {
+      "main": [
+        [{ "node": "Code - Calculate Delay", "type": "main", "index": 0 }],
+        [{ "node": "Sheets - Create Escalation", "type": "main", "index": 0 }]
+      ]
+    },
+    "Code - Calculate Delay": {
+      "main": [
+        [{ "node": "Wait - Natural Delay", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait - Natural Delay": {
+      "main": [
+        [{ "node": "HTTP - ManyChat Send Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "HTTP - ManyChat Send Reply": {
+      "main": [
+        [{ "node": "Sheets - Log Outbound Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Log Outbound Message": {
+      "main": [
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sheets - Create Escalation": {
+      "main": [
+        [{ "node": "Slack - Escalation Alert", "type": "main", "index": 0 }]
+      ]
+    },
+    "Slack - Escalation Alert": {
+      "main": [
+        [{ "node": "Gmail - Escalation Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gmail - Escalation Email": {
+      "main": [
+        [{ "node": "HTTP - ManyChat Escalation Reply", "type": "main", "index": 0 }]
+      ]
+    },
+    "HTTP - ManyChat Escalation Reply": {
+      "main": [
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    { "name": "cs-automation" },
+    { "name": "production" }
+  ]
+}
